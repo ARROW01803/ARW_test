@@ -1,0 +1,1090 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>動画＆フォトムービー編集ツール</title>
+
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          colors: {
+            primary: '#007aff',
+            surface: '#f5f5f7',
+            border: '#d1d1d6'
+          }
+        }
+      }
+    }
+  </script>
+
+  <!-- FFmpeg.wasm for proper video merging -->
+  <style>
+    body {
+      font-family: system-ui, -apple-system, sans-serif;
+    }
+
+    .video-item {
+      transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+    }
+
+    .video-item:hover {
+      transform: translateY(-2px);
+      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.1);
+    }
+
+    .drag-over {
+      border-color: #007aff;
+      background-color: #e3f2fd;
+    }
+
+    .progress-bar {
+      transition: width 0.3s ease;
+    }
+
+    @keyframes spin {
+      to { transform: rotate(360deg); }
+    }
+
+    .spinner {
+      animation: spin 1s linear infinite;
+    }
+
+    @keyframes blink {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0.4; }
+    }
+    .blink {
+      animation: blink 1.2s ease-in-out infinite;
+    }
+  </style>
+</head>
+<body class="min-h-screen bg-white">
+  <main class="max-w-4xl mx-auto px-4 py-8 sm:py-12">
+    <div class="flex justify-end mb-2">
+      <button id="langToggle" class="px-3 py-1 text-sm border border-gray-300 rounded-lg hover:bg-gray-50 transition-colors">English</button>
+    </div>
+    <!-- Header -->
+    <div class="text-center mb-8 sm:mb-12">
+      <h1 id="headerTitle" class="text-3xl sm:text-4xl font-semibold text-gray-900 mb-2">動画＆フォトムービー編集ツール</h1>
+      <p id="headerSub" class="text-gray-600">複数の動画や画像を1つに結合します</p>
+    </div>
+
+    <!-- Upload Area -->
+    <div id="dropZone" class="border-2 border-dashed border-border rounded-2xl p-8 sm:p-12 mb-6 text-center cursor-pointer hover:border-primary transition-colors">
+      <svg class="w-12 h-12 mx-auto mb-4 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12"></path>
+      </svg>
+      <p class="text-lg font-medium text-gray-700 mb-1" id="dropTitle">動画/画像ファイルをドロップ</p>
+      <p class="text-sm text-gray-500 mb-4" id="dropSubtitle">または クリックして選択（動画・画像対応）</p>
+      <input type="file" id="fileInput" accept="video/*,image/*" multiple class="hidden">
+      <button id="mediaSelectBtn" onclick="document.getElementById('fileInput').click()" class="px-6 py-2 bg-primary text-white rounded-lg hover:opacity-90 transition-opacity">
+        ファイルを選択
+      </button>
+    </div>
+
+    <!-- Video List -->
+    <div id="videoList" class="mb-6 space-y-3"></div>
+
+    <!-- Audio Upload (Optional) -->
+    <div class="mb-6">
+      <h3 id="audioTitle" class="text-lg font-semibold text-gray-900 mb-2">追加オーディオ（任意）</h3>
+      <p id="audioDesc" class="text-sm text-gray-600 mb-3">ここでアップロードした音声は元の動画の音声とミックスして出力します。</p>
+      <div id="audioDropZone" class="border-2 border-dashed border-border rounded-2xl p-6 text-center cursor-pointer hover:border-primary transition-colors">
+        <svg class="w-10 h-10 mx-auto mb-3 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"></path>
+        </svg>
+        <p id="audioDropTitle" class="text-sm text-gray-700 mb-1">音声ファイルをドロップ</p>
+        <p id="audioDropSubtitle" class="text-xs text-gray-500 mb-3">または クリックして選択（mp3, wav, m4a など）</p>
+        <input type="file" id="audioFileInput" accept="audio/*" multiple class="hidden">
+        <button id="audioSelectBtn" onclick="document.getElementById('audioFileInput').click()" class="px-4 py-2 bg-white border border-gray-300 rounded-lg text-sm hover:border-primary transition-colors">
+          音声を選択
+        </button>
+      </div>
+      <div class="mt-3 space-y-3">
+        <div id="audioList" class="space-y-2"></div>
+
+        <div id="playbackModeContainer" class="p-3 bg-gray-50 border border-border rounded-lg space-y-2 hidden">
+          <p class="text-sm font-medium text-gray-800">再生モード</p>
+          <div class="space-y-1 text-sm text-gray-700">
+            <label class="flex items-center gap-2 cursor-pointer">
+              <input type="radio" name="playbackMode" value="once" class="h-4 w-4 text-primary border-gray-300" checked>
+              <span>動画の映像と音声を1回のみ再生（デフォルト）</span>
+            </label>
+            <label class="flex items-center gap-2 cursor-pointer">
+              <input type="radio" name="playbackMode" value="loop_all" class="h-4 w-4 text-primary border-gray-300">
+              <span>動画の映像と音声を音楽の長さに合わせてループ再生</span>
+            </label>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div id="progressContainer" class="hidden mb-6">
+      <div class="flex items-center justify-between mb-2">
+        <span class="text-sm font-medium text-gray-700 blink">処理中...</span>
+        <span id="progressText" class="text-sm text-gray-600">0%</span>
+      </div>
+      <div class="w-full bg-gray-200 rounded-full h-2">
+        <div id="progressBar" class="progress-bar bg-primary h-2 rounded-full" style="width: 0%"></div>
+      </div>
+    </div>
+
+    <!-- Action Buttons -->
+    <div class="flex gap-3 justify-center flex-wrap">
+      <button id="clearBtn" onclick="clearVideos()" class="px-6 py-3 border border-gray-300 text-gray-700 rounded-lg hover:bg-gray-50 transition-colors">
+        クリア
+      </button>
+      <button id="mergeBtn" onclick="mergeVideos()" class="px-8 py-3 bg-primary text-white rounded-lg hover:opacity-90 transition-opacity font-medium disabled:opacity-50 disabled:cursor-not-allowed" disabled>
+        動画を結合
+      </button>
+    </div>
+
+    <!-- Result -->
+    <div id="resultContainer" class="hidden mt-8 p-6 bg-surface rounded-2xl">
+      <h3 class="text-lg font-semibold text-gray-900 mb-4">結合完了</h3>
+      <video id="resultVideo" controls class="w-full rounded-lg mb-4"></video>
+      <div class="space-y-3">
+        <button id="openBtn" class="w-full px-6 py-3 bg-primary text-white rounded-lg hover:opacity-90 transition-opacity font-medium">
+          新しいタブで開く
+        </button>
+        <p class="text-sm text-gray-600 text-center">
+          新しいタブで開いた後、動画を右クリック→「名前を付けてビデオを保存」でダウンロードできます
+        </p>
+      </div>
+    </div>
+
+    <!-- Instructions -->
+    <div class="mt-12 p-6 bg-gray-50 rounded-2xl">
+      <h3 id="howtoTitle" class="text-lg font-semibold text-gray-900 mb-3">使い方</h3>
+      <ul class="space-y-2 text-gray-700">
+        <li class="flex items-start gap-2">
+          <span class="text-primary mt-1">1.</span>
+          <span id="howto1">動画ファイルをドラッグ&ドロップするか、クリックして選択</span>
+        </li>
+        <li class="flex items-start gap-2">
+          <span class="text-primary mt-1">2.</span>
+          <span id="howto2">動画をドラッグして順序を変更（任意）</span>
+        </li>
+        <li class="flex items-start gap-2">
+          <span class="text-primary mt-1">3.</span>
+          <span id="howto3">「動画を結合」ボタンをクリック</span>
+        </li>
+        <li class="flex items-start gap-2">
+          <span class="text-primary mt-1">4.</span>
+          <span id="howto4">結合が完了したら、プレビューしてダウンロード</span>
+        </li>
+      </ul>
+      <div class="mt-4 p-4 bg-blue-50 border border-blue-200 rounded-lg">
+        <p class="text-sm text-blue-800">
+          <strong id="noticeTitle">注意:</strong> <span id="noticeBody">ブラウザのMediaRecorder APIを使用して動画を結合します。すべての処理はローカルで実行され、ファイルはサーバーにアップロードされません。</span>
+        </p>
+      </div>
+      <div class="mt-3 p-4 bg-amber-50 border border-amber-200 rounded-lg">
+        <p class="text-sm text-amber-800">
+          <strong id="limitTitle">制限事項:</strong> <span id="limitBody">出力形式はブラウザによって異なります（MP4/WebM/MKV）。動画は再エンコードされるため、処理に時間がかかる場合があります。</span>
+        </p>
+      </div>
+    </div>
+  </main>
+
+  <script>
+
+    const langToggle = document.getElementById('langToggle');
+    const headerTitle = document.getElementById('headerTitle');
+    const headerSub = document.getElementById('headerSub');
+    const dropTitle = document.getElementById('dropTitle');
+    const dropSubtitle = document.getElementById('dropSubtitle');
+    const audioTitle = document.getElementById('audioTitle');
+    const audioDesc = document.getElementById('audioDesc');
+    const audioDropTitle = document.getElementById('audioDropTitle');
+    const audioDropSubtitle = document.getElementById('audioDropSubtitle');
+    const audioSelectBtn = document.getElementById('audioSelectBtn');
+    const mediaSelectBtn = document.getElementById('mediaSelectBtn');
+    const howtoTitle = document.getElementById('howtoTitle');
+    const howto1 = document.getElementById('howto1');
+    const howto2 = document.getElementById('howto2');
+    const howto3 = document.getElementById('howto3');
+    const howto4 = document.getElementById('howto4');
+    const noticeTitle = document.getElementById('noticeTitle');
+    const noticeBody = document.getElementById('noticeBody');
+    const limitTitle = document.getElementById('limitTitle');
+    const limitBody = document.getElementById('limitBody');
+    let playback = null;
+    let playbackModeRadios = [];
+
+    function refreshPlaybackRefs() {
+      playback = document.getElementById('playbackModeContainer');
+      playbackModeRadios = Array.from(document.querySelectorAll('input[name="playbackMode"]'));
+    }
+
+    const i18n = {
+      ja: {
+        headerTitle: '動画＆フォトムービー編集ツール',
+        headerSub: '複数の動画や画像を1つに結合します',
+        dropTitle: '動画/画像ファイルをドロップ',
+        dropSubtitle: 'または クリックして選択（動画・画像対応）',
+        mediaSelectBtn: 'ファイルを選択',
+        btnMerge: '動画を結合',
+        btnClear: 'クリア',
+        addAudioTitle: '追加オーディオ（任意）',
+        addAudioDesc: 'ここでアップロードした音声は元の動画の音声とミックスして出力します。',
+        audioDropTitle: '音声ファイルをドロップ',
+        audioDropSubtitle: 'または クリックして選択（mp3, wav, m4a など）',
+        audioSelectBtn: '音声を選択',
+        playbackTitle: '再生モード',
+        playbackOnce: '動画の映像と音声を1回のみ再生（デフォルト）',
+        playbackLoop: '動画の映像と音声を音楽の長さに合わせてループ再生',
+        progress: '処理中...',
+        howtoTitle: '使い方',
+        howto1: '動画ファイルをドラッグ&ドロップするか、クリックして選択',
+        howto2: '動画をドラッグして順序を変更（任意）',
+        howto3: '「動画を結合」ボタンをクリック',
+        howto4: '結合が完了したら、プレビューしてダウンロード',
+        noticeTitle: '注意:',
+        noticeBody: 'ブラウザのMediaRecorder APIを使用して動画を結合します。すべての処理はローカルで実行され、ファイルはサーバーにアップロードされません。',
+        limitTitle: '制限事項:',
+        limitBody: '出力形式はブラウザによって異なります（MP4/WebM/MKV）。動画は再エンコードされるため、処理に時間がかかる場合があります。',
+      },
+      en: {
+        headerTitle: 'Video & Photo Movie Editor',
+        headerSub: 'Merge multiple videos or images into one output',
+        dropTitle: 'Drop video / image files',
+        dropSubtitle: 'or click to select (video / image supported)',
+        mediaSelectBtn: 'Select files',
+        btnMerge: 'Merge media',
+        btnClear: 'Clear',
+        addAudioTitle: 'Additional audio (optional)',
+        addAudioDesc: 'Uploaded audio will be mixed with the original media audio.',
+        audioDropTitle: 'Drop audio files',
+        audioDropSubtitle: 'or click to select (mp3, wav, m4a etc.)',
+        audioSelectBtn: 'Select audio',
+        playbackTitle: 'Playback mode',
+        playbackOnce: 'Play video+audio once (default)',
+        playbackLoop: 'Loop video+audio to match music length',
+        progress: 'Processing...',
+        howtoTitle: 'How to use',
+        howto1: 'Drag & drop video files or click to select',
+        howto2: 'Drag to reorder videos (optional)',
+        howto3: 'Click “Merge media”',
+        howto4: 'After merging, preview and download',
+        noticeTitle: 'Notice',
+        noticeBody: 'We merge using the browser MediaRecorder API. All processing runs locally and files are never uploaded.',
+        limitTitle: 'Limitations',
+        limitBody: 'Output format varies by browser (MP4/WebM/MKV). Re-encoding can take time.',
+      }
+    };
+
+    let currentLang = 'en';
+
+    function applyLang(lang) {
+      currentLang = lang;
+      const t = i18n[lang];
+      headerTitle.textContent = t.headerTitle;
+      headerSub.textContent = t.headerSub;
+      dropTitle.textContent = t.dropTitle;
+      dropSubtitle.textContent = t.dropSubtitle;
+      document.getElementById('mergeBtn').textContent = t.btnMerge;
+      document.getElementById('clearBtn').textContent = t.btnClear;
+      refreshPlaybackRefs();
+      mediaSelectBtn.textContent = t.mediaSelectBtn;
+      audioTitle.textContent = t.addAudioTitle;
+      audioDesc.textContent = t.addAudioDesc;
+      audioDropTitle.textContent = t.audioDropTitle;
+      audioDropSubtitle.textContent = t.audioDropSubtitle;
+      audioSelectBtn.textContent = t.audioSelectBtn;
+      noticeTitle.textContent = t.noticeTitle;
+      noticeBody.textContent = t.noticeBody;
+      limitTitle.textContent = t.limitTitle;
+      limitBody.textContent = t.limitBody;
+      howtoTitle.textContent = t.howtoTitle;
+      howto1.textContent = t.howto1;
+      howto2.textContent = t.howto2;
+      howto3.textContent = t.howto3;
+      howto4.textContent = t.howto4;
+
+      // progress label update
+      const progLabel = progressContainer.querySelector('.text-sm.font-medium');
+      if (progLabel) progLabel.textContent = t.progress;
+      // toggle button label (style unchanged)
+      langToggle.textContent = (lang === 'ja') ? 'English' : '日本語';
+    }
+
+    // initialize UI with default language
+    refreshPlaybackRefs();
+    applyLang(currentLang);
+
+    // lang toggle click
+    langToggle.addEventListener('click', () => {
+      refreshPlaybackRefs();
+      const nextLang = currentLang === 'ja' ? 'en' : 'ja';
+      applyLang(nextLang);
+    });
+
+    function getSelectedPlaybackMode() {
+      for (const r of playbackModeRadios) {
+        if (r.checked) return r.value;
+      }
+      return 'once';
+    }
+
+    function getTotalAudioDurationSeconds(audioItems) {
+      return Promise.all(audioItems.map(fileObj => {
+        return new Promise(resolve => {
+          const audioEl = new Audio();
+          audioEl.src = URL.createObjectURL(fileObj.file);
+          audioEl.preload = 'metadata';
+          audioEl.onloadedmetadata = () => {
+            const dur = isFinite(audioEl.duration) ? audioEl.duration : 0;
+            URL.revokeObjectURL(audioEl.src);
+            resolve(dur);
+          };
+          audioEl.onerror = () => {
+            URL.revokeObjectURL(audioEl.src);
+            resolve(0);
+          };
+        });
+      })).then(durations => durations.length ? Math.max(...durations) : 0);
+    }
+    function getTotalVideoDurationSeconds(mediaItems) {
+      const videosOnly = mediaItems.filter(item => item.file.type.startsWith('video/'));
+      if (videosOnly.length === 0) return Promise.resolve(0);
+      return Promise.all(videosOnly.map(item => new Promise(resolve => {
+        const videoEl = document.createElement('video');
+        videoEl.src = URL.createObjectURL(item.file);
+        videoEl.preload = 'metadata';
+        videoEl.onloadedmetadata = () => {
+          const dur = isFinite(videoEl.duration) ? videoEl.duration : 0;
+          URL.revokeObjectURL(videoEl.src);
+          resolve(dur);
+        };
+        videoEl.onerror = () => {
+          URL.revokeObjectURL(videoEl.src);
+          resolve(0);
+        };
+      }))).then(durations => durations.reduce((a, b) => a + b, 0));
+    }
+
+    if (!dropZone || !fileInput) {
+      console.error('Elements not found:', { dropZone, fileInput });
+      throw new Error('Required DOM elements not found');
+    }
+
+    let videos = [];
+    let audios = [];
+    let mergedBlob = null;
+    let draggedElement = null;
+
+    // Drag & Drop for video upload
+    dropZone.addEventListener('dragover', (e) => {
+      e.preventDefault();
+      dropZone.classList.add('drag-over');
+    });
+
+    dropZone.addEventListener('dragleave', () => {
+      dropZone.classList.remove('drag-over');
+    });
+
+    dropZone.addEventListener('drop', (e) => {
+      e.preventDefault();
+      dropZone.classList.remove('drag-over');
+      handleFiles(e.dataTransfer.files);
+    });
+
+    // Click on drop zone to open file picker
+    dropZone.addEventListener('click', (e) => {
+      if (e.target.tagName !== 'BUTTON' && e.target.tagName !== 'SVG' && e.target.tagName !== 'PATH') {
+        fileInput.click();
+      }
+    });
+
+    fileInput.addEventListener('change', (e) => {
+      handleFiles(e.target.files);
+    });
+
+    // Drag & Drop for audio upload
+    audioDropZone.addEventListener('dragover', (e) => {
+      e.preventDefault();
+      audioDropZone.classList.add('drag-over');
+    });
+
+    audioDropZone.addEventListener('dragleave', () => {
+      audioDropZone.classList.remove('drag-over');
+    });
+
+    audioDropZone.addEventListener('drop', (e) => {
+      e.preventDefault();
+      audioDropZone.classList.remove('drag-over');
+      handleAudioFiles(e.dataTransfer.files);
+    });
+
+    audioDropZone.addEventListener('click', (e) => {
+      if (e.target.tagName !== 'BUTTON' && e.target.tagName !== 'SVG' && e.target.tagName !== 'PATH') {
+        audioFileInput.click();
+      }
+    });
+
+    audioFileInput.addEventListener('change', (e) => {
+      handleAudioFiles(e.target.files);
+    });
+
+    function handleAudioFiles(files) {
+      const audioFiles = Array.from(files).filter(f => f.type.startsWith('audio/'));
+      audioFiles.forEach(file => {
+        const id = Date.now() + Math.random();
+        audios.push({ id, file });
+        addAudioItem(id, file);
+      });
+      updateUI();
+    }
+
+    function addAudioItem(id, file) {
+      const div = document.createElement('div');
+      div.className = 'flex items-center justify-between p-3 bg-surface rounded-lg border border-border';
+      div.dataset.id = id;
+      div.innerHTML = `
+        <div class="flex items-center gap-3">
+          <svg class="w-5 h-5 text-primary" fill="currentColor" viewBox="0 0 20 20">
+            <path d="M9 4.804A7.97 7.97 0 0110 4.75a8 8 0 11-2 15.874v-1.527a6.5 6.5 0 106.5-9.097v3.273a3.25 3.25 0 11-2-3V4.804z"></path>
+          </svg>
+          <div>
+            <p class="font-medium text-gray-900 truncate max-w-xs">${file.name}</p>
+            <p class="text-xs text-gray-500">${formatSize(file.size)} <span class="audio-duration-label ml-2 text-gray-400">--:--</span></p>
+          </div>
+        </div>
+        <button onclick="removeAudio('${id}')" class="p-2 text-gray-400 hover:text-red-500 transition-colors">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path>
+          </svg>
+        </button>
+      `;
+      audioList.appendChild(div);
+    }
+
+    function removeAudio(id) {
+      audios = audios.filter(a => a.id != id);
+      const item = audioList.querySelector(`[data-id="${id}"]`);
+      if (item) item.remove();
+      updateUI();
+    }
+
+    function handleFiles(files) {
+      const videoFiles = Array.from(files).filter(f => f.type.startsWith('video/') || f.type.startsWith('image/'));
+
+      videoFiles.forEach(file => {
+        const id = Date.now() + Math.random();
+        videos.push({ id, file });
+        addVideoItem(id, file);
+
+        // async: load duration for videos
+        if (file.type.startsWith('video/')) {
+          const videoEl = document.createElement('video');
+          videoEl.preload = 'metadata';
+          videoEl.src = URL.createObjectURL(file);
+          videoEl.onloadedmetadata = () => {
+            const dur = isFinite(videoEl.duration) ? videoEl.duration : NaN;
+            URL.revokeObjectURL(videoEl.src);
+            setVideoItemDuration(id, dur);
+          };
+          videoEl.onerror = () => {
+            URL.revokeObjectURL(videoEl.src);
+            setVideoItemDuration(id, NaN);
+          };
+        } else {
+          // images: no intrinsic duration
+          setVideoItemDuration(id, NaN);
+        }
+      });
+
+      updateUI();
+    }
+
+    function addVideoItem(id, file) {
+      const isImage = file.type.startsWith('image/');
+      const div = document.createElement('div');
+      div.className = 'video-item flex items-center justify-between p-4 bg-surface rounded-xl cursor-move';
+      div.dataset.id = id;
+      div.draggable = true;
+
+      div.innerHTML = `
+        <div class="flex items-center gap-3 flex-1">
+          <svg class="w-6 h-6 text-gray-400 cursor-move" fill="currentColor" viewBox="0 0 20 20">
+            <path d="M10 6a2 2 0 110-4 2 2 0 010 4zM10 12a2 2 0 110-4 2 2 0 010 4zM10 18a2 2 0 110-4 2 2 0 010 4z"></path>
+          </svg>
+          <svg class="w-8 h-8 text-primary" fill="currentColor" viewBox="0 0 20 20">
+            ${isImage ? '<path d="M4 3a1 1 0 00-1 1v12a1 1 0 001 1h12a1 1 0 001-1V8.414a1 1 0 00-.293-.707l-4.414-4.414A1 1 0 0011.586 3H4zM5 5h6v3a1 1 0 001 1h3v7H5V5z" />' : '<path d="M2 6a2 2 0 012-2h6a2 2 0 012 2v8a2 2 0 01-2 2H4a2 2 0 01-2-2V6zM14.553 7.106A1 1 0 0014 8v4a1 1 0 00.553.894l2 1A1 1 0 0018 13V7a1 1 0 00-1.447-.894l-2 1z"></path>'}
+          </svg>
+          <div class="flex-1 min-w-0">
+            <p class="font-medium text-gray-900 truncate">${file.name}</p>
+            <p class="text-sm text-gray-500">${formatSize(file.size)} ${isImage ? '(画像)' : ''} <span class="duration-label ml-2 text-gray-400">--:--</span></p>
+          </div>
+        </div>
+        <button onclick="removeVideo('${id}')" class="p-2 text-gray-400 hover:text-red-500 transition-colors">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path>
+          </svg>
+        </button>
+      `;
+
+      // Drag and drop for reordering
+      div.addEventListener('dragstart', handleDragStart);
+      div.addEventListener('dragover', handleDragOver);
+      div.addEventListener('drop', handleDrop);
+      div.addEventListener('dragend', handleDragEnd);
+
+      videoList.appendChild(div);
+    }
+
+    function handleDragStart(e) {
+      draggedElement = e.currentTarget;
+      e.currentTarget.classList.add('dragging');
+      e.dataTransfer.effectAllowed = 'move';
+    }
+
+    function handleDragOver(e) {
+      e.preventDefault();
+      e.dataTransfer.dropEffect = 'move';
+
+      const target = e.currentTarget;
+      if (target !== draggedElement && target.classList.contains('video-item')) {
+        const rect = target.getBoundingClientRect();
+        const midpoint = rect.top + rect.height / 2;
+
+        // Remove all drag-target classes
+        document.querySelectorAll('.drag-target').forEach(el => el.classList.remove('drag-target'));
+
+        if (e.clientY < midpoint) {
+          target.classList.add('drag-target');
+        }
+      }
+    }
+
+    function handleDrop(e) {
+      e.preventDefault();
+      e.stopPropagation();
+
+      const target = e.currentTarget;
+      if (target !== draggedElement && draggedElement) {
+        const draggedId = draggedElement.dataset.id;
+        const targetId = target.dataset.id;
+
+        // Reorder videos array
+        const draggedIndex = videos.findIndex(v => v.id == draggedId);
+        const targetIndex = videos.findIndex(v => v.id == targetId);
+
+        const [removed] = videos.splice(draggedIndex, 1);
+        videos.splice(targetIndex, 0, removed);
+
+        // Rebuild UI
+        rebuildVideoList();
+      }
+
+      document.querySelectorAll('.drag-target').forEach(el => el.classList.remove('drag-target'));
+    }
+
+    function handleDragEnd(e) {
+      e.currentTarget.classList.remove('dragging');
+      document.querySelectorAll('.drag-target').forEach(el => el.classList.remove('drag-target'));
+      draggedElement = null;
+    }
+
+    function rebuildVideoList() {
+      videoList.innerHTML = '';
+      videos.forEach(v => addVideoItem(v.id, v.file));
+    }
+
+    function removeVideo(id) {
+      videos = videos.filter(v => v.id != id);
+      const item = videoList.querySelector(`[data-id="${id}"]`);
+      if (item) item.remove();
+      updateUI();
+    }
+
+    function clearVideos() {
+      videos = [];
+      videoList.innerHTML = '';
+      audios = [];
+      audioList.innerHTML = '';
+      resultContainer.classList.add('hidden');
+      updateUI();
+    }
+
+    // Expose functions to global scope for inline onclick handlers
+    window.removeVideo = removeVideo;
+    window.clearVideos = clearVideos;
+    window.mergeVideos = mergeVideos;
+    window.removeAudio = removeAudio;
+
+    function updateUI() {
+      // Enable merge if: at least 2 videos/images, or at least 1 video/image + at least 1 audio
+      const hasVideoOrImage = videos.length >= 1;
+      const canMerge = (videos.length >= 2) || (hasVideoOrImage && audios.length >= 1);
+      mergeBtn.disabled = !canMerge;
+
+      // Show playback mode ONLY when we have at least 1 *video* (not image), no images mixed, AND at least 1 audio
+      const playbackModeContainer = document.getElementById('playbackModeContainer');
+      if (playbackModeContainer) {
+        const hasVideo = videos.some(v => v.file.type.startsWith('video/'));
+        const hasImage = videos.some(v => v.file.type.startsWith('image/'));
+        const showPlaybackMode = hasVideo && !hasImage && audios.length >= 1;
+        playbackModeContainer.classList.toggle('hidden', !showPlaybackMode);
+      }
+    }
+
+    function formatSize(bytes) {
+      if (bytes < 1024) return bytes + ' B';
+      if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + ' KB';
+      return (bytes / (1024 * 1024)).toFixed(1) + ' MB';
+    }
+
+    function formatDuration(seconds) {
+      if (!isFinite(seconds) || seconds < 0) return '--:--';
+      const s = Math.floor(seconds);
+      const m = Math.floor(s / 60);
+      const r = s % 60;
+      return `${m}:${String(r).padStart(2, '0')}`;
+    }
+
+    function setVideoItemDuration(id, seconds) {
+      const el = videoList.querySelector(`[data-id="${id}"] .duration-label`);
+      if (el) el.textContent = formatDuration(seconds);
+    }
+
+    function setAudioItemDuration(id, seconds) {
+      const el = audioList.querySelector(`[data-id="${id}"] .audio-duration-label`);
+      if (el) el.textContent = formatDuration(seconds);
+    }
+
+    async function mergeVideos() {
+      // Allow: (2+ media) or (1 media + 1+ audio)
+      const hasEnoughMedia = (videos.length >= 2) || (videos.length >= 1 && audios.length >= 1);
+      if (!hasEnoughMedia) {
+        alert('動画/画像をもう1つ追加するか、音声を追加してください');
+        return;
+      }
+
+      mergeBtn.disabled = true;
+      progressContainer.classList.remove('hidden');
+      resultContainer.classList.add('hidden');
+
+      try {
+        updateProgress(10, '動画を準備中...');
+
+        // Get dimensions from first media (video or image)
+        const firstFile = videos[0].file;
+        let width = 1920;
+        let height = 1080;
+
+        if (firstFile.type.startsWith('image/')) {
+          await new Promise((resolve) => {
+            const img = new Image();
+            img.src = URL.createObjectURL(firstFile);
+            img.onload = () => {
+              width = img.naturalWidth || width;
+              height = img.naturalHeight || height;
+              URL.revokeObjectURL(img.src);
+              resolve();
+            };
+            img.onerror = () => {
+              URL.revokeObjectURL(img.src);
+              resolve();
+            };
+          });
+        } else {
+          const tempVideo = document.createElement('video');
+          tempVideo.src = URL.createObjectURL(firstFile);
+          await new Promise((resolve) => {
+            tempVideo.onloadedmetadata = resolve;
+          });
+          if (tempVideo.videoWidth && tempVideo.videoHeight) {
+            width = tempVideo.videoWidth;
+            height = tempVideo.videoHeight;
+          }
+          URL.revokeObjectURL(tempVideo.src);
+        }
+
+        // Determine MIME type (try MP4 if supported)
+        let mimeType = 'video/webm;codecs=vp9,opus';
+        let fileExtension = 'webm';
+
+        if (MediaRecorder.isTypeSupported('video/mp4;codecs=avc1.42E01E,mp4a.40.2')) {
+          mimeType = 'video/mp4;codecs=avc1.42E01E,mp4a.40.2';
+          fileExtension = 'mp4';
+        } else if (MediaRecorder.isTypeSupported('video/mp4')) {
+          mimeType = 'video/mp4';
+          fileExtension = 'mp4';
+        } else if (MediaRecorder.isTypeSupported('video/webm;codecs=vp8,opus')) {
+          mimeType = 'video/webm;codecs=vp8,opus';
+        } else if (MediaRecorder.isTypeSupported('video/webm')) {
+          mimeType = 'video/webm';
+        }
+
+        console.log('Using MIME type:', mimeType);
+
+        // Create canvas for rendering
+        const canvas = document.createElement('canvas');
+        const ctx = canvas.getContext('2d');
+        canvas.width = width;
+        canvas.height = height;
+
+        // Setup MediaRecorder with canvas stream
+        const canvasStream = canvas.captureStream(30);
+        const chunks = [];
+
+        const hasAudio = audios.length > 0;
+
+        // Create AudioContext only when additional audio exists.
+        // Some browsers produce 0-duration recordings when an (effectively) silent audio track is attached.
+        const audioContext = hasAudio ? new AudioContext() : null;
+        const audioDestination = hasAudio ? audioContext.createMediaStreamDestination() : null;
+
+        // Add audio track to canvas stream only when we actually have audio to play.
+        if (hasAudio) {
+          const audioTrack = audioDestination.stream.getAudioTracks()[0];
+          if (audioTrack) canvasStream.addTrack(audioTrack);
+        }
+
+        const audioDurationSec = hasAudio ? await getTotalAudioDurationSeconds(audios) : 0;
+        const videoDurationSec = await getTotalVideoDurationSeconds(videos);
+        const imageCount = videos.filter(v => v.file.type.startsWith('image/')).length;
+
+        // 残り時間を画像に均等配分（音声合計 - 動画合計）
+        const remainingForImages = Math.max(0, audioDurationSec - videoDurationSec);
+        const perImageDisplaySec = (hasAudio && imageCount > 0 && remainingForImages > 0)
+          ? (remainingForImages / imageCount)
+          : null;
+
+        const recorder = new MediaRecorder(canvasStream, {
+          mimeType: mimeType,
+          videoBitsPerSecond: 5000000,
+          audioBitsPerSecond: 128000
+        });
+
+        recorder.ondataavailable = (e) => {
+          if (e.data && e.data.size > 0) {
+            chunks.push(e.data);
+          }
+        };
+
+        recorder.onerror = (ev) => {
+          console.error('MediaRecorder error:', ev);
+        };
+
+        recorder.onstart = () => {
+          console.log('MediaRecorder started', { mimeType, hasAudio, tracks: canvasStream.getTracks().map(t => t.kind) });
+        };
+
+        const recordingComplete = new Promise((resolve) => {
+          recorder.onstop = resolve;
+        });
+
+        recorder.start();
+
+        const playbackMode = getSelectedPlaybackMode();
+
+        // Start any additional audio tracks (optional uploads)
+        const extraAudioControllers = hasAudio
+          ? startAdditionalAudios(audios, audioContext, audioDestination)
+          : { done: Promise.resolve(), stopAll: () => {} };
+        let audioDone = !hasAudio;
+        extraAudioControllers.done.then(() => { audioDone = true; });
+
+        const isSingleImageWithAudio = (videos.length === 1 && videos[0].file.type.startsWith('image/') && hasAudio);
+        const waitForAudioDone = hasAudio ? extraAudioControllers.done : null;
+
+        const playAllVideosOnce = async () => {
+          for (let i = 0; i < videos.length; i++) {
+            const progress = 10 + Math.round((i / videos.length) * 80);
+            updateProgress(progress, `動画を処理中... (${i + 1}/${videos.length})`);
+            await playMediaToCanvas(videos[i].file, canvas, ctx, audioContext, audioDestination, {
+              waitForAudioDone,
+              isSingleImageWithAudio,
+              imageDisplaySec: perImageDisplaySec
+            });
+          }
+        };
+
+        if (playbackMode === 'loop_all' && hasAudio) {
+          // Loop video sequence until all extra audio tracks finish
+          while (!audioDone) {
+            await playAllVideosOnce();
+          }
+        } else {
+          // Default: play videos once
+          await playAllVideosOnce();
+          // If single image + audio, keep user informed during audio playback
+          if (isSingleImageWithAudio) {
+            updateProgress(80, '');
+          }
+          // Wait for extra audio to finish if still playing
+          await extraAudioControllers.done;
+          if (isSingleImageWithAudio) {
+            updateProgress(90, '');
+          }
+        }
+
+        // Stop any extra audio still playing
+        extraAudioControllers.stopAll();
+
+        // Stop recording
+        // Some environments don't emit data unless requestData() is called.
+        try { recorder.requestData(); } catch (_) {}
+        recorder.stop();
+        await recordingComplete;
+
+        // Clean up audio (only if we created it)
+        if (audioContext) {
+          await audioContext.close();
+        }
+
+        updateProgress(95, '動画を保存中...');
+
+        // Create final blob
+        mergedBlob = new Blob(chunks, { type: mimeType });
+        console.log('Merge result', { chunks: chunks.length, blobSize: mergedBlob.size, mimeType });
+        if (!mergedBlob.size) {
+          throw new Error('録画データが生成されませんでした（0 bytes）。ブラウザの録画制限/権限/拡張機能の影響の可能性があります。');
+        }
+        const url = URL.createObjectURL(mergedBlob);
+
+        resultVideo.src = url;
+
+        // Store URL for opening in new tab
+        resultVideo.dataset.videoUrl = url;
+        resultVideo.dataset.extension = fileExtension;
+
+        resultContainer.classList.remove('hidden');
+        progressContainer.classList.add('hidden');
+
+        updateProgress(100, '完了！');
+
+        // Scroll to result
+        resultContainer.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+
+      } catch (error) {
+        console.error('Merge error:', error);
+        alert('エラーが発生しました: ' + error.message);
+        progressContainer.classList.add('hidden');
+      } finally {
+        mergeBtn.disabled = false;
+      }
+    }
+    // Play a single media (video or image) to canvas with audio support
+    async function playMediaToCanvas(file, canvas, ctx, audioContext, audioDestination, options = {}) {
+      const hasAudioContext = !!(audioContext && audioDestination);
+      const { waitForAudioDone = null, isSingleImageWithAudio = false, imageDisplaySec = null } = options;
+
+      const isImage = file.type.startsWith('image/');
+
+      if (isImage) {
+        return new Promise((resolve, reject) => {
+          const img = new Image();
+          img.src = URL.createObjectURL(file);
+          img.onload = async () => {
+            try {
+              const drawImageFrame = () => {
+                ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+              };
+
+              // If we need to hold the image until audio ends, keep drawing
+              if (isSingleImageWithAudio && waitForAudioDone) {
+                let stopDrawing = false;
+                waitForAudioDone.then(() => { stopDrawing = true; });
+
+                const loopDraw = () => {
+                  if (stopDrawing) {
+                    URL.revokeObjectURL(img.src);
+                    resolve();
+                    return;
+                  }
+                  drawImageFrame();
+                  requestAnimationFrame(loopDraw);
+                };
+                loopDraw();
+              } else if (imageDisplaySec && imageDisplaySec > 0) {
+                // Show each image for the allocated slice of audio duration
+                const start = performance.now();
+                const durationMs = imageDisplaySec * 1000;
+
+                const loopDrawDuration = (now) => {
+                  const elapsed = now - start;
+                  if (elapsed >= durationMs) {
+                    URL.revokeObjectURL(img.src);
+                    resolve();
+                    return;
+                  }
+                  drawImageFrame();
+                  requestAnimationFrame(loopDrawDuration);
+                };
+                requestAnimationFrame(loopDrawDuration);
+              } else if (!waitForAudioDone && (!imageDisplaySec || imageDisplaySec <= 0)) {
+                // No audio: keep a single image on screen for a short default duration
+                const start = performance.now();
+                const durationMs = 3000;
+                const loopDrawDuration = (now) => {
+                  const elapsed = now - start;
+                  if (elapsed >= durationMs) {
+                    URL.revokeObjectURL(img.src);
+                    resolve();
+                    return;
+                  }
+                  drawImageFrame();
+                  requestAnimationFrame(loopDrawDuration);
+                };
+                requestAnimationFrame(loopDrawDuration);
+              } else {
+                // Otherwise just draw once and resolve
+                drawImageFrame();
+                URL.revokeObjectURL(img.src);
+                resolve();
+              }
+            } catch (err) {
+              URL.revokeObjectURL(img.src);
+              reject(err);
+            }
+          };
+
+          img.onerror = () => {
+            URL.revokeObjectURL(img.src);
+            reject(new Error('画像の読み込みに失敗しました'));
+          };
+        });
+      }
+
+      // Fallback to video path
+      return new Promise((resolve, reject) => {
+        const videoEl = document.createElement('video');
+        videoEl.src = URL.createObjectURL(file);
+        videoEl.muted = true; // Mute the element itself to avoid double audio
+
+        let audioSource = null;
+
+        videoEl.onloadedmetadata = async () => {
+          try {
+            // Setup audio routing (only when we have an AudioContext to mix into)
+            if (hasAudioContext && (videoEl.captureStream || videoEl.mozCaptureStream)) {
+              const stream = videoEl.captureStream ? videoEl.captureStream() : videoEl.mozCaptureStream();
+              const audioTracks = stream.getAudioTracks();
+
+              if (audioTracks.length > 0) {
+                const audioStream = new MediaStream([audioTracks[0]]);
+                audioSource = audioContext.createMediaStreamSource(audioStream);
+                audioSource.connect(audioDestination);
+              }
+            }
+
+            // Play video
+            videoEl.onended = () => {
+              if (audioSource) {
+                audioSource.disconnect();
+              }
+              URL.revokeObjectURL(videoEl.src);
+              resolve();
+            };
+
+            await videoEl.play();
+
+            // Draw frames
+            const drawFrame = () => {
+              if (!videoEl.paused && !videoEl.ended) {
+                ctx.drawImage(videoEl, 0, 0, canvas.width, canvas.height);
+                requestAnimationFrame(drawFrame);
+              }
+            };
+            drawFrame();
+
+          } catch (err) {
+            URL.revokeObjectURL(videoEl.src);
+            reject(err);
+          }
+        };
+
+        videoEl.onerror = () => {
+          URL.revokeObjectURL(videoEl.src);
+          reject(new Error('動画の読み込みに失敗しました'));
+        };
+      });
+    }
+
+    function startAdditionalAudios(audioItems, audioContext, audioDestination) {
+      const controllers = [];
+
+      if (!audioItems || audioItems.length === 0) {
+        return { stopAll: () => {}, done: Promise.resolve() };
+      }
+
+      let resolves = [];
+      let done = Promise.all(audioItems.map(() => new Promise(r => resolves.push(r))));
+
+      audioItems.forEach(({ file }, idx) => {
+        const audioEl = new Audio();
+        audioEl.src = URL.createObjectURL(file);
+        audioEl.loop = false;
+        audioEl.preload = 'auto';
+
+        const source = audioContext.createMediaElementSource(audioEl);
+        source.connect(audioDestination);
+
+        audioEl.onended = () => {
+          try { source.disconnect(); } catch (e) {}
+          try { URL.revokeObjectURL(audioEl.src); } catch (e) {}
+          try { resolves[idx](); } catch (e) {}
+        };
+
+        controllers.push({ audioEl, source });
+
+        audioEl.play().catch(err => {
+          console.warn('Audio play failed', err);
+          try { resolves[idx](); } catch (e) {}
+        });
+      });
+
+      return {
+        done,
+        stopAll: () => {
+          controllers.forEach(({ audioEl, source }, idx) => {
+            try { audioEl.pause(); audioEl.currentTime = 0; } catch (e) {}
+            try { source.disconnect(); } catch (e) {}
+            try { URL.revokeObjectURL(audioEl.src); } catch (e) {}
+            try { resolves[idx](); } catch (e) {}
+          });
+        }
+      };
+    }
+
+    function updateProgress(percent, message = '処理中...') {
+      progressBar.style.width = percent + '%';
+      progressText.textContent = percent + '%';
+      progressContainer.querySelector('.text-sm.font-medium').textContent = message;
+    }
+
+    // Open video in new tab
+    openBtn.addEventListener('click', () => {
+      if (!mergedBlob) {
+        alert('動画がまだ結合されていません');
+        return;
+      }
+
+      const url = resultVideo.dataset.videoUrl;
+      if (url) {
+        window.open(url, '_blank');
+      }
+    });
+
+    // Keyboard shortcuts
+    document.addEventListener('keydown', (e) => {
+      if (e.metaKey || e.ctrlKey) {
+        if (e.key === 'o') {
+          e.preventDefault();
+          fileInput.click();
+        } else if (e.key === 'Enter' && !mergeBtn.disabled) {
+          e.preventDefault();
+          mergeVideos();
+        }
+      }
+    });
+  </script>
+</body>
+</html>

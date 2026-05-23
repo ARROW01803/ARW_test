@@ -1,0 +1,16 @@
+{
+  "name": "app-1769960466372-9883d05f",
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "seacloud-sdk": "^0.12.0"
+  },
+  "devDependencies": {
+    "vite": "^7.2.2"
+  }
+}

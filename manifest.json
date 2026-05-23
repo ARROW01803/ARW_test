@@ -1,0 +1,13 @@
+{
+  "id": "video-merger",
+  "name": "動画結合ツール",
+  "description": "複数の動画ファイルをブラウザ上で結合するツール",
+  "version": "1.0.0",
+  "mode": "prod",
+  "routes": {
+    "base": "/apps/video-merger"
+  },
+  "createdAt": 1738420800000,
+  "updatedAt": 1738420800000,
+  "status": "active"
+}

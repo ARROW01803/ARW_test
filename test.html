@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>動画結合ツール - テスト版</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    body { font-family: system-ui, -apple-system, sans-serif; }
+  </style>
+</head>
+<body class="min-h-screen bg-white p-8">
+  <h1 class="text-2xl font-bold mb-4">動画アップロードテスト</h1>
+  <input type="file" id="fileInput" accept="video/*" multiple class="border p-2">
+  <div id="status" class="mt-4 p-4 bg-gray-100 rounded"></div>
+  <div id="videoList" class="mt-4 space-y-2"></div>
+
+  <script>
+    const fileInput = document.getElementById('fileInput');
+    const status = document.getElementById('status');
+    const videoList = document.getElementById('videoList');
+
+    status.textContent = 'Ready';
+
+    fileInput.addEventListener('change', (e) => {
+      status.textContent = `Files selected: ${e.target.files.length}`;
+
+      Array.from(e.target.files).forEach(file => {
+        const div = document.createElement('div');
+        div.className = 'p-2 bg-blue-100 rounded';
+        div.textContent = `${file.name} (${file.type}) - ${(file.size / 1024 / 1024).toFixed(2)} MB`;
+        videoList.appendChild(div);
+      });
+    });
+
+    console.log('Script loaded successfully');
+  </script>
+</body>
+</html>
